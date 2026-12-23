@@ -1,44 +1,48 @@
-import { Parser } from 'fast-mhtml';
-import type { Dirent } from 'node:fs';
+import path from 'node:path';
 import fs from 'node:fs/promises';
-import * as cheerio from 'cheerio';
 import { generateFixedChunks } from './fixed-chunking.js';
+import { generateSemanticChunks } from './semantic-chunking.js';
 
-type ChunkinStretegy = 'Fixed' | 'Semantic';
+type ChunkingStretegy = 'Fixed' | 'Semantic';
 
 export class Pipeline {
     constructor(
         private path: string,
-        private strategy: ChunkinStretegy = 'Fixed'
+        private strategy: ChunkingStretegy = 'Fixed'
     ) {}
 
-    async getFiles(): Promise<Dirent<string>[]> {
-        const files = await fs.readdir(this.path, { withFileTypes: true });
-        return files.filter((file) => file.isFile() && file.name.includes('.doc'));
+    private cleanMarkdown(raw: string) {
+        const cleaned = raw
+            .replace(/^---[\s\S]*?---\n*/, '')
+            .replace(/<!--[\s\S]*?-->/g, '')
+            .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+            .trim();
+
+        return cleaned;
     }
 
-    private async getFileBody(file: Dirent<string>): Promise<string | undefined> {
-        const filePath = `${file.parentPath}/${file.name}`;
-        const mhtml = await fs.readFile(filePath, 'utf-8');
-        const p = new Parser({});
+    async getFiles(): Promise<string[]> {
+        const result = await fs.readdir(this.path, { withFileTypes: true, recursive: true });
+        return result.filter((file) => file.isFile()).map((file) => path.join(file.parentPath, file.name));
+    }
 
-        // get file contents
-        const result = p.parse(mhtml).rewrite().spit();
-        const content = result[0]?.content;
-        if (content) {
-            // cleanup text
-            const $ = cheerio.load(content);
-            $('script, style, head').remove();
-            return $.text().replace(/\s+/g, ' ').trim();
-        }
+    private async getFileBody(file: string) {
+        const content = await fs.readFile(file, 'utf-8');
+        const pathSplits = file.split('/');
+        const fileName = pathSplits.slice(pathSplits.length - 2).join('/');
+        return { name: fileName, body: this.cleanMarkdown(content) };
     }
 
     async runPipeline() {
         const files = await this.getFiles();
         for (const file of files) {
-            const fileBody = await this.getFileBody(file);
-            if (fileBody && this.strategy === 'Fixed') {
-                console.log(generateFixedChunks(fileBody, file.name));
+            const fileContent = await this.getFileBody(file);
+            if (!fileContent.body) continue;
+            if (this.strategy === 'Fixed') {
+                console.log(generateFixedChunks(fileContent.body, fileContent.name));
+            } else {
+                console.log(generateSemanticChunks(fileContent.body, fileContent.name));
             }
         }
     }

@@ -5,9 +5,11 @@ const CHUNK_OVERLAP = 50;
 const CHUNK_SIZE = STANDARD_STEP + CHUNK_OVERLAP;
 
 export function generateFixedChunks(text: string, fileName: string): Chunk[] {
-    const words = text.split(' ');
-    const chunks: Chunk[] = [];
+    const cleanedText = text.replace(/\s+/g, ' ').trim();
+    if (!cleanedText.length) return [];
 
+    const words = cleanedText.split(' ');
+    const chunks: Chunk[] = [];
     let counter = 0;
     while (words.length >= counter) {
         const chunk = words.slice(counter, counter + CHUNK_SIZE);
